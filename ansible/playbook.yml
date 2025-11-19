@@ -1,0 +1,80 @@
+---
+- name: Desplegar aplicación Flask en servidor EC2
+  hosts: web
+  become: yes
+
+  vars:
+    app_dir: /opt/devops_app
+    venv_dir: /opt/devops_app/venv
+    app_user: "{{ ansible_user_id }}"
+
+  tasks:
+    - name: Actualizar paquetes
+      apt:
+        update_cache: yes
+        cache_valid_time: 3600
+
+    - name: Instalar Python, pip y virtualenv
+      apt:
+        name:
+          - python3
+          - python3-venv
+          - python3-pip
+        state: present
+
+    - name: Crear directorio de la aplicación
+      file:
+        path: "{{ app_dir }}"
+        state: directory
+        owner: "{{ app_user }}"
+        group: "{{ app_user }}"
+        mode: "0755"
+
+    - name: Copiar requirements.txt
+      copy:
+        src: ../app/requirements.txt
+        dest: "{{ app_dir }}/requirements.txt"
+
+    - name: Copiar main.py
+      copy:
+        src: ../app/main.py
+        dest: "{{ app_dir }}/main.py"
+        mode: "0755"
+
+    - name: Crear entorno virtual
+      command: python3 -m venv {{ venv_dir }}
+      args:
+        creates: "{{ venv_dir }}/bin/activate"
+
+    - name: Instalar dependencias en el venv
+      command: "{{ venv_dir }}/bin/pip install -r {{ app_dir }}/requirements.txt"
+
+    - name: Crear servicio systemd para la app
+      copy:
+        dest: /etc/systemd/system/devops_app.service
+        content: |
+          [Unit]
+          Description=DevOps Flask App
+          After=network.target
+
+          [Service]
+          User={{ app_user }}
+          WorkingDirectory={{ app_dir }}
+          ExecStart={{ venv_dir }}/bin/python main.py
+          Restart=always
+
+          [Install]
+          WantedBy=multi-user.target
+
+    - name: Recargar systemd
+      command: systemctl daemon-reload
+
+    - name: Habilitar servicio al inicio
+      systemd:
+        name: devops_app
+        enabled: yes
+
+    - name: Iniciar servicio
+      systemd:
+        name: devops_app
+        state: started
